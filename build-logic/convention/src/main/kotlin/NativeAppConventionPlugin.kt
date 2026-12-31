@@ -22,8 +22,10 @@ class NativeAppConventionPlugin : NativeBaseConventionPlugin() {
                     useLegacyPackaging = true
                 }
             }
-            buildFeatures {
-                prefab = true
+            if (target.fcitxPrebuiltNativeDir == null) {
+                buildFeatures {
+                    prefab = true
+                }
             }
         }
 

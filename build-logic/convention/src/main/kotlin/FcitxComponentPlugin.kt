@@ -33,12 +33,13 @@ class FcitxComponentPlugin : Plugin<Project> {
     }
 
     override fun apply(target: Project) {
+        target.extensions.create<FcitxComponentExtension>(EXTENSION)
+        if (target.fcitxPrebuiltNativeDir != null) return
         val installTask = target.tasks.register(INSTALL_TASK)
         val deleteTask = target.tasks.register(DELETE_TASK)
         registerCMakeTask(target, "generate-desktop-file", "config")
         registerCMakeTask(target, "translation-file", "translation")
         registerCleanTask(target)
-        target.extensions.create<FcitxComponentExtension>(EXTENSION)
         target.afterEvaluate {
             val ext = extensions.getByName<FcitxComponentExtension>(EXTENSION)
             ext.includeLibs.forEach {

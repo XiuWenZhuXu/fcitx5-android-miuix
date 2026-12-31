@@ -4,48 +4,102 @@
  */
 package org.fcitx.fcitx5.android.ui.main
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.fragment.app.Fragment
+import androidx.navigation.fragment.findNavController
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixSettingsPage
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.SettingsGroup
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.SettingsLazyColumn
 import org.fcitx.fcitx5.android.utils.Const
-import org.fcitx.fcitx5.android.utils.addCategory
-import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.formatDateTime
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-class AboutFragment : PaddingPreferenceFragment() {
+class AboutFragment : Fragment() {
 
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addPreference(R.string.privacy_policy) {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.privacyPolicyUrl)))
-            }
-            addPreference(
-                R.string.open_source_licenses,
-                R.string.licenses_of_third_party_libraries
-            ) {
-                navigateWithAnim(SettingsRoute.License)
-            }
-            addPreference(R.string.source_code, R.string.github_repo) {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.githubRepo)))
-            }
-            addPreference(R.string.license, Const.licenseSpdxId) {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.licenseUrl)))
-            }
-            addCategory(R.string.version) {
-                isIconSpaceReserved = false
-                addPreference(R.string.current_version, Const.versionName)
-                addPreference(R.string.build_git_hash, BuildConfig.BUILD_GIT_HASH) {
-                    val commit = BuildConfig.BUILD_GIT_HASH.substringBefore('-')
-                    val uri = Uri.parse("${Const.githubRepo}/commit/${commit}")
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val fragment = this
+        return ComposeView(requireContext()).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { AboutScreen(fragment) }
+        }
+    }
+
+    @Composable
+    private fun AboutScreen(fragment: AboutFragment) {
+        val context = LocalContext.current
+        MiuixSettingsPage(
+            title = stringResource(R.string.about),
+            onBack = { fragment.findNavController().popBackStack() },
+        ) { padding ->
+            SettingsLazyColumn(padding) {
+                item(key = "links") {
+                    SettingsGroup {
+                        ArrowPreference(
+                            title = stringResource(R.string.privacy_policy),
+                            onClick = { context.openUrl(Const.privacyPolicyUrl) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.open_source_licenses),
+                            summary = stringResource(R.string.licenses_of_third_party_libraries),
+                            onClick = { fragment.navigateWithAnim(SettingsRoute.License) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.source_code),
+                            summary = stringResource(R.string.github_repo),
+                            onClick = { context.openUrl(Const.githubRepo) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.license),
+                            summary = Const.licenseSpdxId,
+                            onClick = { context.openUrl(Const.licenseUrl) },
+                        )
+                    }
                 }
-                addPreference(R.string.build_time, formatDateTime(BuildConfig.BUILD_TIME))
+                item(key = "version") {
+                    SettingsGroup(title = stringResource(R.string.version)) {
+                        BasicComponent(
+                            title = stringResource(R.string.current_version),
+                            summary = Const.versionName,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.build_git_hash),
+                            summary = BuildConfig.BUILD_GIT_HASH,
+                            onClick = {
+                                val commit = BuildConfig.BUILD_GIT_HASH.substringBefore('-')
+                                context.openUrl("${Const.githubRepo}/commit/$commit")
+                            },
+                        )
+                        BasicComponent(
+                            title = stringResource(R.string.build_time),
+                            summary = formatDateTime(BuildConfig.BUILD_TIME),
+                        )
+                    }
+                }
             }
         }
+    }
+
+    private fun Context.openUrl(url: String) {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }

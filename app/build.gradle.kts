@@ -5,9 +5,13 @@ plugins {
     id("org.fcitx.fcitx5.android.data-descriptor")
     id("org.fcitx.fcitx5.android.fcitx-component")
     alias(libs.plugins.kotlin.parcelize)
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+val fcitxPrebuiltNative = providers.gradleProperty("fcitxPrebuiltNative").orNull
+    ?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "org.fcitx.fcitx5.android"
@@ -16,26 +20,36 @@ android {
         applicationId = "org.fcitx.fcitx5.android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        @Suppress("UnstableApiUsage")
-        externalNativeBuild {
-            cmake {
-                targets(
-                    // jni
-                    "native-lib",
-                    // copy fcitx5 built-in addon libraries
-                    "copy-fcitx5-modules",
-                    // android specific modules
-                    "androidfrontend",
-                    "androidkeyboard",
-                    "androidnotification"
-                )
+        if (fcitxPrebuiltNative == null) {
+            @Suppress("UnstableApiUsage")
+            externalNativeBuild {
+                cmake {
+                    targets(
+                        // jni
+                        "native-lib",
+                        // copy fcitx5 built-in addon libraries
+                        "copy-fcitx5-modules",
+                        // android specific modules
+                        "androidfrontend",
+                        "androidkeyboard",
+                        "androidnotification"
+                    )
+                }
             }
+        }
+    }
+
+    if (fcitxPrebuiltNative != null) {
+        sourceSets.getByName("main") {
+            assets.srcDir("$fcitxPrebuiltNative/assets")
+            jniLibs.srcDir("$fcitxPrebuiltNative/jniLibs")
         }
     }
 
     buildFeatures {
         viewBinding = true
         resValues = true
+        compose = true
     }
 
     buildTypes {
@@ -78,10 +92,12 @@ ksp {
 
 dependencies {
     ksp(project(":codegen"))
-    implementation(project(":lib:fcitx5"))
-    implementation(project(":lib:fcitx5-lua"))
-    implementation(project(":lib:libime"))
-    implementation(project(":lib:fcitx5-chinese-addons"))
+    if (fcitxPrebuiltNative == null) {
+        implementation(project(":lib:fcitx5"))
+        implementation(project(":lib:fcitx5-lua"))
+        implementation(project(":lib:libime"))
+        implementation(project(":lib:fcitx5-chinese-addons"))
+    }
     implementation(project(":lib:common"))
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.serialization.json)
@@ -124,6 +140,9 @@ dependencies {
     implementation(libs.splitties.views.dsl.recyclerview)
     implementation(libs.splitties.views.recyclerview)
     implementation(libs.aboutlibraries.core)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons.symbol)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
