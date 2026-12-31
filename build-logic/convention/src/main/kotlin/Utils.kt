@@ -7,6 +7,13 @@ import org.gradle.api.Project
 
 val json = Json { prettyPrint = true }
 
+/**
+ * Optional path to a directory containing `assets/` and `jniLibs/` extracted from a prebuilt APK.
+ * When set, native CMake builds are skipped so the app can be built without git submodules.
+ */
+val Project.fcitxPrebuiltNativeDir: String?
+    get() = providers.gradleProperty("fcitxPrebuiltNative").orNull?.takeIf { it.isNotBlank() }
+
 inline fun envOrDefault(env: String, default: () -> String) =
     System.getenv(env)?.takeIf { it.isNotBlank() } ?: default()
 

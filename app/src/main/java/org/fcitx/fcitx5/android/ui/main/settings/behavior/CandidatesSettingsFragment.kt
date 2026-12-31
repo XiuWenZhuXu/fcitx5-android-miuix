@@ -5,7 +5,11 @@
 
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixManagedPreferenceFragment
 
-class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().candidates)
+class CandidatesSettingsFragment : MiuixManagedPreferenceFragment(
+    AppPrefs.getInstance().candidates,
+    R.string.candidates_window,
+)

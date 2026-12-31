@@ -4,24 +4,68 @@
  */
 package org.fcitx.fcitx5.android.ui.main
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.lifecycle.lifecycleScope
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.fragment.app.Fragment
+import androidx.navigation.fragment.findNavController
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.License
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
-import org.fcitx.fcitx5.android.utils.addPreference
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixSettingsPage
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.SettingsGroup
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.SettingsLazyColumn
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 
-class LicensesFragment : PaddingPreferenceFragment() {
+class LicensesFragment : Fragment() {
 
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        lifecycleScope.launch {
-            preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-                val jsonString = resources.openRawResource(R.raw.aboutlibraries)
+    private data class LicenseItem(
+        val uniqueId: String,
+        val version: String,
+        val licenses: List<License>,
+        val summary: String,
+    )
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val fragment = this
+        return ComposeView(requireContext()).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { LicensesScreen(fragment) }
+        }
+    }
+
+    @Composable
+    private fun LicensesScreen(fragment: LicensesFragment) {
+        val context = LocalContext.current
+        var items by remember { mutableStateOf<List<LicenseItem>?>(null) }
+        LaunchedEffect(Unit) {
+            items = withContext(Dispatchers.IO) {
+                val jsonString = context.resources.openRawResource(R.raw.aboutlibraries)
                     .bufferedReader()
                     .use { it.readText() }
                 Libs.Builder()
@@ -31,41 +75,84 @@ class LicensesFragment : PaddingPreferenceFragment() {
                     .sortedBy {
                         if (it.tag == "native") it.uniqueId.uppercase() else it.uniqueId.lowercase()
                     }
-                    .forEach {
-                        addPreference(
-                            title = "${it.uniqueId}:${it.artifactVersion}",
-                            summary = it.licenses.joinToString { l -> l.spdxId ?: l.name }
-                        ) {
-                            showLicenseDialog(it.uniqueId, it.licenses)
+                    .map { lib ->
+                        LicenseItem(
+                            uniqueId = lib.uniqueId,
+                            version = lib.artifactVersion.orEmpty(),
+                            licenses = lib.licenses.toList(),
+                            summary = lib.licenses.joinToString { l -> l.spdxId ?: l.name },
+                        )
+                    }
+            }
+        }
+        val grouped = remember(items) {
+            items?.groupBy { it.uniqueId.firstOrNull()?.uppercaseChar() ?: '#' }
+        }
+        var picker by remember { mutableStateOf<Pair<String, List<License>>?>(null) }
+        val openLicense: (License) -> Unit = { license ->
+            val url = license.url
+            if (!url.isNullOrBlank()) {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Exception) {
+                }
+            }
+        }
+        MiuixSettingsPage(
+            title = stringResource(R.string.license),
+            onBack = { fragment.findNavController().popBackStack() },
+        ) { padding ->
+            SettingsLazyColumn(padding) {
+                if (grouped != null) {
+                    grouped.forEach { (letter, entries) ->
+                        item(key = "group_$letter") {
+                            SettingsGroup(title = letter.toString()) {
+                                entries.forEach { entry ->
+                                    key(entry.uniqueId) {
+                                        ArrowPreference(
+                                            title = "${entry.uniqueId}:${entry.version}",
+                                            summary = entry.summary,
+                                            onClick = {
+                                                when (entry.licenses.size) {
+                                                    0 -> {}
+                                                    1 -> openLicense(entry.licenses.first())
+                                                    else -> picker =
+                                                        entry.uniqueId to entry.licenses
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
+                }
             }
-        }
-    }
-
-    private fun showLicenseDialog(uniqueId: String, licenses: Set<License>): Boolean {
-        when (licenses.size) {
-            0 -> {}
-            1 -> showLicenseContent(licenses.first())
-            else -> {
-                val licenseArray = licenses.toTypedArray()
-                val licenseNames = licenseArray.map { it.spdxId ?: it.name }.toTypedArray()
-                AlertDialog.Builder(context)
-                    .setTitle(uniqueId)
-                    .setItems(licenseNames) { _, idx ->
-                        showLicenseContent(licenseArray[idx])
+            OverlayDialog(
+                show = picker != null,
+                title = picker?.first,
+                onDismissRequest = { picker = null },
+            ) {
+                val current = picker
+                if (current != null) {
+                    Column {
+                        current.second.forEach { license ->
+                            ArrowPreference(
+                                title = license.spdxId ?: license.name,
+                                onClick = {
+                                    picker = null
+                                    openLicense(license)
+                                },
+                            )
+                        }
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = { picker = null },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    .setPositiveButton(android.R.string.cancel, null)
-                    .show()
+                }
             }
         }
-        return true
     }
-
-    private fun showLicenseContent(license: License) {
-        if (license.url?.isNotBlank() == true) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(license.url)))
-        }
-    }
-
 }

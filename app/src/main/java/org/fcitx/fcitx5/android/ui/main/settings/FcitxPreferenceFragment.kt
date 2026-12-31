@@ -5,12 +5,22 @@
 package org.fcitx.fcitx5.android.ui.main.settings
 
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
-import androidx.preference.isEmpty
+import arrow.core.getOrElse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -19,18 +29,35 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
-import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
-import org.fcitx.fcitx5.android.utils.addPreference
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.FcitxConfigScreen
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixSettingsPage
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.SettingsGroup
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.SettingsLazyColumn
+import org.fcitx.fcitx5.android.utils.config.ConfigDescriptor
+import org.fcitx.fcitx5.android.utils.navigateWithAnim
+import top.yukonga.miuix.kmp.basic.BasicComponent
 
-abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
+abstract class FcitxPreferenceFragment : Fragment() {
     abstract fun getPageTitle(): String
     abstract suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig
     abstract suspend fun saveConfig(fcitx: FcitxAPI, newConfig: RawConfig)
 
-    private lateinit var raw: RawConfig
-    private var configLoaded = false
+    private sealed interface LoadState {
+        data object Loading : LoadState
+        data object Failed : LoadState
+        data class Loaded(
+            val raw: RawConfig,
+            val topLevel: ConfigDescriptor.ConfigTopLevelDef,
+        ) : LoadState
+    }
+
+    private var loadState by mutableStateOf<LoadState>(LoadState.Loading)
+    private var configVersion by mutableIntStateOf(0)
+    private var rawConfig: RawConfig? = null
+    private var loadStarted = false
+    private var resolvedTitle by mutableStateOf("")
 
     private val supervisorJob = SupervisorJob()
     private val scope = CoroutineScope(supervisorJob)
@@ -41,7 +68,7 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
         get() = viewModel.fcitx
 
     private fun save() {
-        if (!configLoaded) return
+        val raw = rawConfig ?: return
         // launch "saveConfig" job under supervisorJob scope
         scope.launch {
             fcitx.runOnReady {
@@ -50,69 +77,126 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        requireActivity().onBackPressedDispatcher
-            .addCallback(this, object : OnBackPressedCallback(true) {
-                // prevent "back" from navigating away from this Fragment when it's still saving
-                override fun handleOnBackPressed() {
-                    lifecycleScope.withLoadingDialog(requireContext(), R.string.saving) {
-                        // complete the parent job and wait all "saveConfig" jobs to finish
-                        supervisorJob.complete()
-                        supervisorJob.join()
-                        scope.cancel()
-                        findNavController().popBackStack()
-                    }
-                }
-            })
+    private fun handleBack() {
+        val context = context ?: return
+        lifecycleScope.withLoadingDialog(context, R.string.saving) {
+            // complete the parent job and wait all "saveConfig" jobs to finish
+            supervisorJob.complete()
+            supervisorJob.join()
+            scope.cancel()
+            findNavController().popBackStack()
+        }
     }
 
-    /**
-     * **TLDR:**
-     * Intentionally empty, since we need to create PreferenceScreen during onStart,
-     * or it will crash when MainActivity relaunches.
-     *
-     * **Long version:**
-     * When `MainActivity` relaunches, its `onCreate` get called, and somewhere in `super.onCreate`
-     * decided to `restoreChildFragmentState` of `NavHostFragment`, thus recreate the child fragment.
-     * If that fragment was derived from `FcitxPreferenceFragment`, it needs to call `obtainConfig`
-     * which would need the route params, and in turn needs `NavGraph`.
-     * But at this time it's still in `MainActivity`'s `super.onCreate`, the Activity did not have
-     * chance to set up `NavGraph` on `navController`, so accessing `lazyRoute` would crash.
-     *
-     * That is to say, if we declare `app:navGraph` on `<FragmentContainerView />` in `activity_main.xml`,
-     * the graph would have been initialized when `NavHostFragment` got inflated, and does not suffer
-     * from this problem? But maintain navigation destinations in XML is too tedious ...
-     */
-    final override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requireActivity().onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                // prevent "back" from navigating away from this Fragment when it's still saving
+                override fun handleOnBackPressed() {
+                    handleBack()
+                }
+            }
+        )
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val fragment = this
+        return ComposeView(requireContext()).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                val title = resolvedTitle
+                when (val state = loadState) {
+                    LoadState.Loading -> MiuixSettingsPage(
+                        title = title,
+                        onBack = { fragment.handleBack() },
+                    ) { padding ->
+                        SettingsLazyColumn(padding) {}
+                    }
+
+                    LoadState.Failed -> MiuixSettingsPage(
+                        title = title,
+                        onBack = { fragment.handleBack() },
+                    ) { padding ->
+                        SettingsLazyColumn(padding) {
+                            item(key = "failed") {
+                                SettingsGroup {
+                                    BasicComponent(
+                                        title = stringResource(R.string.config_addon_not_loaded)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    is LoadState.Loaded -> FcitxConfigScreen(
+                        title = title,
+                        raw = state.raw,
+                        topLevel = state.topLevel,
+                        version = configVersion,
+                        onBack = { fragment.handleBack() },
+                        onChanged = {
+                            configVersion += 1
+                            save()
+                        },
+                        onNavigate = { route ->
+                            fragment.findNavController().navigateWithAnim(route)
+                        },
+                        listenListResult = { key, onResult ->
+                            fragment.parentFragmentManager.setFragmentResultListener(
+                                key,
+                                fragment
+                            ) { _, bundle ->
+                                onResult(bundle)
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        // make sure to create preference only once since `onViewCreated` is also called on Fragment resume
-        if (preferenceScreen?.isEmpty() == false) return
-        val context = requireContext()
+        // make sure to load config only once since `onViewCreated` is also called on Fragment resume
+        if (!loadStarted) {
+            loadStarted = true
+            loadConfig()
+        }
+    }
+
+    private fun loadConfig() {
+        val context = context ?: return
         lifecycleScope.withLoadingDialog(context) {
-            raw = fcitx.runOnReady { obtainConfig(this) }
-            configLoaded = raw.findByName("cfg") != null && raw.findByName("desc") != null
-            preferenceScreen = if (configLoaded) {
-                PreferenceScreenFactory.create(
-                    preferenceManager, parentFragmentManager, raw, ::save
-                ).apply {
-                    if (isEmpty()) {
-                        addPreference(R.string.no_config_options)
-                    }
+            val raw = fcitx.runOnReady { obtainConfig(this) }
+            val cfg = raw.findByName("cfg")
+            val desc = raw.findByName("desc")
+            loadState = if (cfg != null && desc != null) {
+                val topLevel = runCatching {
+                    ConfigDescriptor.parseTopLevel(desc).getOrElse { throw it }
+                }.getOrNull()
+                if (topLevel != null) {
+                    rawConfig = raw
+                    LoadState.Loaded(raw, topLevel)
+                } else {
+                    LoadState.Failed
                 }
             } else {
-                preferenceManager.createPreferenceScreen(context).apply {
-                    addPreference(R.string.config_addon_not_loaded)
-                }
+                LoadState.Failed
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        viewModel.setToolbarTitle(getPageTitle())
+        if (resolvedTitle.isEmpty()) {
+            resolvedTitle = getPageTitle()
+        }
+        viewModel.setToolbarTitle(resolvedTitle)
     }
 }

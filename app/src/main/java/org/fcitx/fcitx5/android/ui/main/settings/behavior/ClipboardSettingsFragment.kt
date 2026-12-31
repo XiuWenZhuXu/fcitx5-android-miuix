@@ -4,7 +4,11 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixManagedPreferenceFragment
 
-class ClipboardSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().clipboard)
+class ClipboardSettingsFragment : MiuixManagedPreferenceFragment(
+    AppPrefs.getInstance().clipboard,
+    R.string.clipboard,
+)

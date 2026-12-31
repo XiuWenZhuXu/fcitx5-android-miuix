@@ -10,6 +10,12 @@ plugins {
 
 group = "org.fcitx.fcitx5.android.build_logic"
 
+repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+}
+
 val gitVersion = extra["gitVersion"] as groovy.lang.Closure<*>
 version = gitVersion()
 

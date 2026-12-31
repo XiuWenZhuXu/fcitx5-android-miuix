@@ -4,7 +4,11 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixManagedPreferenceFragment
 
-class KeyboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().keyboard)
+class KeyboardSettingsFragment : MiuixManagedPreferenceFragment(
+    AppPrefs.getInstance().keyboard,
+    R.string.virtual_keyboard,
+)

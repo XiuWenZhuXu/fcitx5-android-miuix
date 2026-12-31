@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -19,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.fragment.NavHostFragment
 import org.fcitx.fcitx5.android.BuildConfig
@@ -39,16 +41,21 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var navController: NavController
 
+    private lateinit var binding: ActivityMainBinding
+
+    private var isComposeDestination = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val binding = ActivityMainBinding.inflate(layoutInflater)
+        binding = ActivityMainBinding.inflate(layoutInflater)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
             val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
             binding.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = navBars.left
-                rightMargin = navBars.right
+                // Compose pages handle their own window insets
+                leftMargin = if (isComposeDestination) 0 else navBars.left
+                rightMargin = if (isComposeDestination) 0 else navBars.right
             }
             binding.toolbar.topPadding = statusBars.top
             windowInsets
@@ -67,15 +74,40 @@ class MainActivity : AppCompatActivity() {
         }
         navController.addOnDestinationChangedListener { _, dest, _ ->
             dest.label?.let { viewModel.setToolbarTitle(it.toString()) }
+            applyDestinationChrome(dest)
             if (dest.hasRoute<SettingsRoute.Theme>()) {
                 viewModel.disableToolbarShadow()
             } else {
                 viewModel.enableToolbarShadow()
             }
         }
+        applyDestinationChrome(navController.currentDestination)
         processIntent(intent)
         checkNotificationPermission()
     }
+
+    private fun applyDestinationChrome(dest: NavDestination?) {
+        // Miuix pages draw their own TopAppBar, hide the AppCompat toolbar to avoid double bars
+        val compose = dest != null && isMiuixDestination(dest)
+        isComposeDestination = compose
+        binding.toolbar.visibility = if (compose) View.GONE else View.VISIBLE
+        ViewCompat.requestApplyInsets(binding.root)
+    }
+
+    private fun isMiuixDestination(dest: NavDestination): Boolean =
+        dest.hasRoute<SettingsRoute.Index>() ||
+            dest.hasRoute<SettingsRoute.GlobalConfig>() ||
+            dest.hasRoute<SettingsRoute.InputMethodConfig>() ||
+            dest.hasRoute<SettingsRoute.AddonConfig>() ||
+            dest.hasRoute<SettingsRoute.VirtualKeyboard>() ||
+            dest.hasRoute<SettingsRoute.CandidatesWindow>() ||
+            dest.hasRoute<SettingsRoute.Clipboard>() ||
+            dest.hasRoute<SettingsRoute.Symbol>() ||
+            dest.hasRoute<SettingsRoute.Plugin>() ||
+            dest.hasRoute<SettingsRoute.Advanced>() ||
+            dest.hasRoute<SettingsRoute.Developer>() ||
+            dest.hasRoute<SettingsRoute.License>() ||
+            dest.hasRoute<SettingsRoute.About>()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

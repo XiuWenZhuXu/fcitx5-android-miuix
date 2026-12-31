@@ -57,7 +57,9 @@ class DataDescriptorPlugin : Plugin<Project> {
         extension.excludes.convention(listOf())
         extension.symlinks.convention(mapOf())
         target.tasks.register<DataDescriptorTask>(TASK) {
-            inputDir.set(target.assetsDir)
+            inputDir.set(
+                target.fcitxPrebuiltNativeDir?.let { target.file("$it/assets") } ?: target.assetsDir
+            )
             outputFile.set(target.assetsDir.resolve(FILE_NAME))
             excludes.set(extension.excludes)
             symlinks.set(extension.symlinks)
@@ -135,11 +137,12 @@ class DataDescriptorPlugin : Plugin<Project> {
                     listOf()
                 else
                     listOf(parentFile) + parentFile.allParents()
+            val baseDir = inputDir.get().asFile
             inputChanges.getFileChanges(inputDir).forEach { change ->
                 if (change.file.name == file.name)
                     return@forEach
                 logger.log(LogLevel.DEBUG, "${change.changeType}: ${change.normalizedPath}")
-                val relativeFile = change.file.relativeTo(file.parentFile)
+                val relativeFile = change.file.relativeTo(baseDir)
                 val key = relativeFile.path.replace(File.separatorChar, '/')
                 if (change.changeType == ChangeType.REMOVED || key in excludes.get()) {
                     map.remove(key)
@@ -149,7 +152,7 @@ class DataDescriptorPlugin : Plugin<Project> {
             }
             // calculate dirs
             inputDir.asFileTree.forEach {
-                it.relativeTo(file.parentFile).allParents().forEach { p ->
+                it.relativeTo(baseDir).allParents().forEach { p ->
                     map[p.path] = ""
                 }
             }
